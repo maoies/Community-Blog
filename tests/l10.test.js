@@ -1,12 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const os = require('node:os');
 const { randomUUID } = require('node:crypto');
-const { once } = require('node:events');
-const { createServer } = require('../server');
+const { apiFixture: fixture } = require('./helpers/database');
 const post = (changes = {}) => ({ requestId: randomUUID(), title: 'A neighborhood book club for everyone',
   author: 'Demo Contributor', category: 'Reading', summary: 'A friendly book club brings neighbors together through reading and conversation.',
   content: 'Our neighborhood book club meets once a month. Each reader brings a favorite passage and a question. We make time for everyone to share, even if they have not finished the book.', ...changes });
@@ -16,21 +12,7 @@ const billing = (changes = {}) => ({ requestId: randomUUID(), fullName: 'Demo Re
   items: [{ productId: 'P101', quantity: 2 }, { productId: 'P102', quantity: 1 }], ...changes });
 const returned = (orderId, changes = {}) => ({ requestId: randomUUID(), orderId, items: [{ productId: 'P101', quantity: 1 }],
   reason: 'Wrong resource selected', condition: 'Not accessed', notes: '', ...changes });
-async function fixture(t) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-l10-'));
-  const config = { dataFile: path.join(directory, 'members.json'), productDataFile: path.join(directory, 'products.json'),
-    finalizationDataFile: path.join(directory, 'finalizations.json'), l10Directory: directory };
-  let server, base;
-  async function start() { server = createServer(config); server.listen(0, '127.0.0.1'); await once(server, 'listening'); base = 'http://127.0.0.1:' + server.address().port; }
-  async function stop() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
-  await start();
-  t.after(async () => { await stop(); fs.rmSync(directory, { recursive: true, force: true }); });
-  async function send(method, url, data, headers = {}) {
-    return fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...headers },
-      ...(data === undefined ? {} : { body: typeof data === 'string' ? data : JSON.stringify(data) }) });
-  }
-  return { directory, send, restart: async () => { await stop(); await start(); } };
-}
+
 test('submission create/list/filter and approve/reject persist; duplicate retries and stale reviews are protected', async t => {
   const app = await fixture(t), input = post();
   const response = await app.send('POST', '/api/submissions', input);
@@ -56,17 +38,17 @@ test('invalid fields, malformed JSON, wrong content types, oversized bodies and 
   assert.equal((await app.send('POST', '/api/submissions', post(), { 'Content-Type': 'text/plain' })).status, 415);
   assert.equal((await app.send('POST', '/api/submissions', JSON.stringify({ content: 'x'.repeat(70000) }))).status, 413);
   assert.equal((await app.send('DELETE', '/api/submissions')).status, 405);
-  assert.equal(fs.existsSync(path.join(app.directory, 'submissions.json')), false);
+  assert.equal(await app.models.Submission.countDocuments(), 0);
 });
 test('billing uses server prices, masks payment data, persists after restart and makes retries idempotent', async t => {
   const app = await fixture(t), input = billing({ total: 0, items: [{ productId: 'P101', quantity: 2, price: 0 }, { productId: 'P102', quantity: 1 }] });
   const response = await app.send('POST', '/api/billing', input); assert.equal(response.status, 201);
   const order = await response.json(); assert.equal(order.total, 17.97); assert.equal(order.shipping.amount, 0);
   assert.equal(order.items[0].name, 'Community Reading Guide'); assert.equal(order.payment.last4, '4242');
-  const persisted = fs.readFileSync(path.join(app.directory, 'orders.json'), 'utf8');
+  const persisted = JSON.stringify(await app.models.Billing.find().lean());
   assert.doesNotMatch(persisted, /cardNumber|securityCode|4242 4242|4242424242424242/);
   assert.equal((await app.send('POST', '/api/billing', input)).status, 200);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(app.directory, 'orders.json'))).length, 1);
+  assert.equal(await app.models.Billing.countDocuments(), 1);
   await app.restart(); const read = await (await app.send('GET', '/api/orders/' + order.id)).json();
   assert.equal(read.total, 17.97); assert.equal(read.items[0].availableQuantity, 2);
 });
@@ -80,7 +62,7 @@ test('billing rejects invalid card details, contacts, quantities, missing produc
     assert.equal((await app.send('POST', '/api/billing', billing(changes))).status, 422);
   assert.equal((await app.send('POST', '/api/billing', billing({ expectedTotalCents: 1 }))).status, 409);
   assert.equal((await app.send('POST', '/api/billing', billing({ items: [{ productId: 'P999', quantity: 1 }] }))).status, 409);
-  assert.equal(fs.existsSync(path.join(app.directory, 'orders.json')), false);
+  assert.equal(await app.models.Billing.countDocuments(), 0);
 });
 test('returns use purchase-time prices and enforce remaining quantities, reasons and conditions', async t => {
   const app = await fixture(t), order = await (await app.send('POST', '/api/billing', billing())).json();
@@ -105,11 +87,6 @@ test('concurrent identical submissions do not duplicate; concurrent returns cann
   const order = await (await app.send('POST', '/api/billing', billing({ items: [{ productId: 'P101', quantity: 1 }] }))).json();
   const requests = await Promise.all([app.send('POST', '/api/returns', returned(order.id)), app.send('POST', '/api/returns', returned(order.id))]);
   assert.deepEqual(requests.map(response => response.status).sort(), [201, 409]);
-});
-test('corrupt storage is preserved instead of overwritten', async t => {
-  const app = await fixture(t); fs.writeFileSync(path.join(app.directory, 'submissions.json'), '{broken');
-  assert.equal((await app.send('POST', '/api/submissions', post())).status, 500);
-  assert.equal(fs.readFileSync(path.join(app.directory, 'submissions.json'), 'utf8'), '{broken');
 });
 test('all workflow pages, dependencies and resource illustrations load', async t => {
   const app = await fixture(t);

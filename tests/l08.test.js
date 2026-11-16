@@ -2,12 +2,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { once } = require('node:events');
 const { JSDOM } = require('jsdom');
 const { createServer } = require('../server');
+const { databaseFixture } = require('./helpers/database');
 const root = path.join(__dirname, '..');
 const publicRoot = path.join(root, 'public');
 const seed = JSON.parse(fs.readFileSync(path.join(publicRoot, 'data/products.json')));
@@ -20,8 +20,7 @@ async function until(check) {
   }
 }
 async function server(t, { staticOnly = false, apiFailure = false } = {}) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'community-l08-'));
-  const productFile = path.join(directory, 'products.json');
+  const models = staticOnly ? null : await databaseFixture(t);
   const app = staticOnly ? http.createServer((req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
     if (pathname.startsWith('/api/')) { res.writeHead(apiFailure ? 500 : 404, { 'Content-Type': 'application/json' }); res.end('{"message":"API unavailable."}'); return; }
@@ -29,14 +28,14 @@ async function server(t, { staticOnly = false, apiFailure = false } = {}) {
     if (!file.startsWith(publicRoot + path.sep) || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
     res.setHeader('Content-Type', ({ '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' })[path.extname(file)] || 'application/octet-stream');
     res.end(fs.readFileSync(file));
-  }) : createServer({ dataFile: path.join(directory, 'members.json'), productDataFile: productFile });
+  }) : createServer({ models });
   const hits = [];
   app.prependListener('request', (req) => hits.push({ method: req.method, path: new URL(req.url, 'http://localhost').pathname }));
   app.listen(0, '127.0.0.1'); await once(app, 'listening');
-  t.after(async () => { await new Promise((resolve) => app.close(resolve)); fs.rmSync(directory, { recursive: true, force: true }); });
+  t.after(async () => { await new Promise((resolve) => app.close(resolve)); });
   const base = `http://127.0.0.1:${app.address().port}`;
   return {
-    base, hits, productFile,
+    base, hits, models,
     send(method, route, data) { return fetch(base + route, { method, headers: { 'Content-Type': 'application/json' }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) }); }
   };
 }
@@ -44,6 +43,7 @@ async function page(t, base, pathname, storage = {}) {
   const dom = await JSDOM.fromURL(base + pathname, {
     resources: 'usable', runScripts: 'dangerously',
     beforeParse(window) {
+      window.fetch = (url, options) => fetch(new URL(url, base), options);
       for (const [key, value] of Object.entries(storage)) window.localStorage.setItem(key, value);
       window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
       window.HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -84,7 +84,7 @@ test('product REST endpoints perform GET, POST, PUT, DELETE and persist validate
   assert.equal((await app.send('DELETE', '/api/products/P106', { expectedProduct: product })).status, 409);
   assert.equal((await app.send('DELETE', '/api/products/P106', { expectedProduct: updated })).status, 200);
   assert.equal((await app.send('GET', '/api/products/P106')).status, 404);
-  assert.equal(JSON.parse(fs.readFileSync(app.productFile)).length, 5);
+  assert.equal(await app.models.Product.countDocuments(), 5);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(publicRoot, 'data/products.json'))), seed, 'runtime writes must not change the seed catalog');
 });
 
@@ -99,7 +99,8 @@ test('cart transport uses server prices and rejects invalid, duplicate, or unava
   assert.equal((await app.send('POST', '/api/cart/preview', { items: [] })).status, 422);
   assert.equal((await app.send('POST', '/api/cart/preview', { items: [{ productId: 'P999', quantity: 1 }] })).status, 409);
   assert.equal((await app.send('POST', '/api/cart/preview', { items: [{ productId: 'P101', quantity: 1 }, { productId: 'P101', quantity: 1 }] })).status, 422);
-  assert.equal(fs.existsSync(app.productFile), false, 'preparing a cart must not create an order or alter products');
+  assert.equal(await app.models.Billing.countDocuments(), 0);
+  assert.equal(await app.models.Product.countDocuments(), 5);
 });
 
 test('cart storage merges duplicate additions, validates quantities and computes cents exactly', (t) => {
@@ -141,6 +142,7 @@ test('cart UI searches, adds, validates, updates, removes, undoes and sends prep
   p.input('cart-query', 'p101');
   assert.equal(d.querySelectorAll('[data-add-id]').length, 1);
   p.click('[data-add-id="P101"]'); p.click('[data-add-id="P101"]');
+  await until(() => d.getElementById('summary-total').textContent === '$9.98');
   assert.equal(d.getElementById('summary-total').textContent, '$9.98');
   p.input('quantity-P101', '4');
   assert.equal(d.getElementById('prepare-cart').disabled, true);
@@ -152,10 +154,13 @@ test('cart UI searches, adds, validates, updates, removes, undoes and sends prep
   assert.equal(d.getElementById('quantity-P101').getAttribute('aria-invalid'), 'true');
   assert.equal(d.getElementById('summary-total').textContent, '$9.98');
   p.input('quantity-P101', '3'); p.submit(d.querySelector('.cart-quantity-form'));
+  await until(() => d.getElementById('summary-total').textContent === '$14.97');
   assert.equal(d.getElementById('summary-total').textContent, '$14.97');
   p.click('[data-remove-id="P101"]');
+  await until(() => !d.getElementById('cart-empty').classList.contains('d-none'));
   assert.equal(d.getElementById('cart-empty').classList.contains('d-none'), false);
   p.click('#undo-remove');
+  await until(() => d.getElementById('quantity-P101')?.value === '3');
   assert.equal(d.getElementById('quantity-P101').value, '3');
   p.click('#prepare-cart');
   await until(() => d.getElementById('cart-preview-dialog').open);
@@ -169,13 +174,16 @@ test('cart UI searches, adds, validates, updates, removes, undoes and sends prep
 test('updating or removing one cart row preserves another row unsaved quantity', async (t) => {
   const app = await server(t); const p = await cartPage(t, app); const d = p.document;
   p.click('[data-add-id="P101"]'); p.click('[data-add-id="P102"]');
+  await until(() => d.getElementById('quantity-P101') && d.getElementById('quantity-P102'));
   p.input('quantity-P102', '5'); p.input('quantity-P101', '3');
   p.submit(d.querySelector('[data-product-id="P101"]'));
+  await until(() => d.getElementById('quantity-P101')?.dataset.savedQuantity === '3');
   assert.equal(d.getElementById('quantity-P102').value, '5');
   assert.equal(d.getElementById('quantity-P102').dataset.savedQuantity, '1');
   assert.equal(d.getElementById('prepare-cart').disabled, true);
   p.click('[data-remove-id="P101"]');
   assert.equal(d.getElementById('quantity-P102').value, '5');
+  await until(() => d.getElementById('summary-total').textContent === '$7.99');
   assert.equal(d.getElementById('summary-total').textContent, '$7.99');
 });
 
@@ -188,7 +196,7 @@ test('deleted products stay removable in existing carts and cannot be sent to th
   assert.equal(p.document.getElementById('prepare-cart').disabled, true);
   assert.equal(p.window.CommunityCart.read().length, 1);
   p.click('[data-remove-id="P101"]');
-  assert.equal(p.window.CommunityCart.read().length, 0);
+  await until(() => p.window.CommunityCart.read().length === 0);
 });
 
 test('product editor validates, creates through AJAX, adds to cart and confirms deletion', async (t) => {
@@ -204,6 +212,7 @@ test('product editor validates, creates through AJAX, adds to cart and confirms 
   await until(() => d.getElementById('catalog-count').textContent === '6 resources' && !d.getElementById('delete-product').disabled);
   assert.match(d.getElementById('edit-message').textContent, /Saved to the project server/);
   p.click('#add-product-to-cart');
+  await until(() => p.window.CommunityCart.read().length === 1);
   assert.equal(p.window.CommunityCart.read()[0].productId, 'P106');
   p.click('#delete-product');
   assert.equal(d.getElementById('delete-product-dialog').open, true);
@@ -260,7 +269,7 @@ test('explicit browser-demo mode loads the static seed without making an API req
   assert.match(p.document.querySelector('nav a.active').href, /demo=1/);
   assert.equal(app.hits.some((hit) => hit.path.startsWith('/api/')), false);
   p.click('[data-add-id="P101"]');
-  assert.equal(p.document.getElementById('summary-total').textContent, '$4.99');
+  await until(() => p.document.getElementById('summary-total').textContent === '$4.99');
 });
 
 test('all four pages link to the cart and all new page assets load', async (t) => {

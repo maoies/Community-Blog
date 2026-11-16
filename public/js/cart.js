@@ -41,7 +41,7 @@
       if (hasDraft()) $('#summary-note').text('Select Update to apply your new quantity before preparing the cart.');
       else $('#summary-note').text(items.some((item) => ready && !catalog.getById(item.productId))
         ? 'Totals exclude unavailable items. Remove them before preparing your cart.'
-        : items.length ? 'Review quantities above. Your selection is saved in this browser.' : 'Add a resource to get started.');
+        : items.length ? (catalog.isShared() ? 'Review quantities above. Your selection is saved to your cart.' : 'Review quantities above. Your selection is saved in this browser.') : 'Add a resource to get started.');
     }
     function mark(product) {
       return $('<span>', { class: 'resource-mark', 'data-category': product.category, 'aria-hidden': 'true' }).text(product.category.charAt(0));
@@ -114,7 +114,7 @@
       $('#summary-quantity').text(totalQuantity);
       $('#summary-subtotal, #summary-total').text(catalog.money(totalCents / 100));
       $('#summary-note').text(unavailable ? 'Totals exclude unavailable items. Remove them before preparing your cart.'
-        : entries.length ? 'Review quantities above. Your selection is saved in this browser.' : 'Add a resource to get started.');
+        : entries.length ? (catalog.isShared() ? 'Review quantities above. Your selection is saved to your cart.' : 'Review quantities above. Your selection is saved in this browser.') : 'Add a resource to get started.');
       updatePrepareState();
       if (focusId) document.getElementById(focusId)?.focus();
     }
@@ -152,6 +152,7 @@
       $('#browse-message').text('Loading products...');
       try {
         await catalog.load();
+        if (catalog.isShared()) await cart.connect();
         ready = true;
         $('#cart-query, #cart-category, #cart-search-button, #cart-clear-filters').prop('disabled', false);
         renderCart();
@@ -167,12 +168,12 @@
     $('#cart-query').on('input', function () { if (ready) renderProducts(); });
     $('#cart-category').on('change', function () { if (ready) renderProducts(); });
     $('#cart-clear-filters').on('click', function () { $('#cart-query, #cart-category').val(''); renderProducts(); $('#cart-query').trigger('focus'); });
-    $('#cart-product-list').on('click', '[data-add-id]', function () {
+    $('#cart-product-list').on('click', '[data-add-id]', async function () {
       try {
         if (hasDraft()) throw new Error('Update your pending quantity changes before adding another resource.');
         const product = catalog.getById($(this).attr('data-add-id'));
         if (!product) throw new Error('That product is no longer available.');
-        const amount = cart.add(product.productId);
+        const amount = await cart.add(product.productId);
         renderCart();
         announce(product.name + ' added. Quantity in cart: ' + amount + '.');
       } catch (error) { announce(error.message, 'danger'); }
@@ -186,12 +187,12 @@
       $form.find('.quantity-error').text('');
       updatePrepareState();
     });
-    $('#cart-items').on('submit', '.cart-quantity-form', function (event) {
+    $('#cart-items').on('submit', '.cart-quantity-form', async function (event) {
       event.preventDefault();
       const input = this.elements.quantity;
       const id = this.dataset.productId;
       try {
-        cart.update(id, input.value, Number(input.dataset.savedQuantity));
+        await cart.update(id, input.value, Number(input.dataset.savedQuantity));
         renderCart('quantity-' + id);
         announce('Quantity updated. Your cart total is now ' + $('#summary-total').text() + '.');
       } catch (error) {
@@ -202,21 +203,21 @@
         announce(error.message, 'danger');
       }
     });
-    $('#cart-items').on('click', '[data-remove-id]', function () {
+    $('#cart-items').on('click', '[data-remove-id]', async function () {
       try {
         const id = $(this).attr('data-remove-id');
         const entry = cart.read().find((item) => item.productId === id);
-        cart.remove(id);
+        await cart.remove(id);
         lastRemoved = entry;
         renderCart();
         announce('Resource removed from your cart.', 'info', true);
         $('#undo-remove').trigger('focus');
       } catch (error) { announce(error.message, 'danger'); }
     });
-    $('#undo-remove').on('click', function () {
+    $('#undo-remove').on('click', async function () {
       if (!lastRemoved) return;
       try {
-        cart.add(lastRemoved.productId, lastRemoved.quantity);
+        await cart.add(lastRemoved.productId, lastRemoved.quantity);
         const id = lastRemoved.productId;
         lastRemoved = null;
         renderCart('quantity-' + id);
@@ -225,24 +226,26 @@
     });
     $('#clear-cart, #reset-cart').on('click', () => clearDialog.showModal());
     $('#keep-cart').on('click', () => clearDialog.close());
-    $('#confirm-clear-cart').on('click', function () {
+    $('#confirm-clear-cart').on('click', async function () {
       try {
-        cart.clear(); lastRemoved = null;
+        await cart.clear(); lastRemoved = null;
         clearDialog.close(); renderCart();
         announce('Your cart has been cleared.', 'info');
       } catch (error) { clearDialog.close(); storageError(error); }
     });
-    $('#retry-cart').on('click', () => { if (ready) renderCart(); });
+    $('#retry-cart').on('click', load);
     $('#retry-catalog').on('click', load);
     $('#prepare-cart').on('click', async function () {
       if (!ready || preparing || hasDraft()) return;
       preparing = true;
       updatePrepareState();
       try {
+        await cart.refresh();
         const stamp = JSON.stringify(cart.read());
         const document = cart.document(catalog);
         if (!document.items.length) throw new Error('Add a product before preparing the cart.');
         const response = await catalog.prepareCart(document);
+        await cart.refresh();
         if (stamp !== JSON.stringify(cart.read()) || hasDraft()) throw new Error('Your cart changed while preparing. Apply your edits, then prepare it again.');
         renderCart();
         prepared = response;
@@ -266,7 +269,7 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
     window.addEventListener('storage', function (event) {
-      if (event.key === cart.key) announce('Your cart changed in another tab. Finish any quantity edits, then refresh to see the latest cart.', 'info');
+      if ([cart.key, cart.changeKey].includes(event.key)) announce('Your cart changed in another tab. Finish any quantity edits, then refresh to see the latest cart.', 'info');
     });
     load();
   });

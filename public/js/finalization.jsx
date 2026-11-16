@@ -45,12 +45,10 @@ function Confirmation({ record }) {
 }
 
 function FinalizationApp() {
-  const [initial] = useState(() => {
-    try { return { items: window.CommunityCart.read(), notice: '' }; }
-    catch (error) { return { items: [], notice: error.message + ' You can choose resources below.' }; }
-  });
+  const [cartNotice, setCartNotice] = useState('');
+  const loadedCart = useRef(false);
   const [catalog, setCatalog] = useState([]);
-  const [items, setItems] = useState(initial.items);
+  const [items, setItems] = useState([]);
   const [form, setForm] = useState({ ...empty });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -69,6 +67,15 @@ function FinalizationApp() {
       const products = await service.products(); // React effect -> jQuery AJAX GET -> existing product collection.
       if (!Array.isArray(products)) throw new Error('The service returned an invalid resource collection.');
       setCatalog(products);
+      if (!loadedCart.current) {
+        try {
+          setItems(await window.CommunityCart.connect());
+          setCartNotice('');
+          loadedCart.current = true;
+        } catch (error) {
+          setCartNotice(error.message + ' You can choose resources below.');
+        }
+      }
     } catch (error) { setLoadError(error.message); }
     finally { setLoading(false); }
   }
@@ -120,7 +127,7 @@ function FinalizationApp() {
   if (saved) return <Confirmation record={saved} />;
   return <>
     <ol className="journey" aria-label="Resource selection steps"><li><span>01</span><a href="cart.html">Choose resources</a></li><li className="current" aria-current="step"><span>02</span>Set your preferences</li><li><span>03</span>Confirmation</li></ol>
-    {initial.notice && <p className="alert alert-warning" role="status">{initial.notice}</p>}
+    {cartNotice && <p className="alert alert-warning" role="status">{cartNotice}</p>}
     {loadError && <div className="alert alert-danger" role="alert"><p>{loadError}</p><button className="btn btn-outline-secondary btn-sm" onClick={load} type="button">Reload resources</button></div>}
     <div className="preferences-layout">
       <form id="finalization-form" noValidate onSubmit={submit}>

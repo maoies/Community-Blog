@@ -2,21 +2,25 @@
   "name": "common-room-blog-lab",
   "version": "1.0.0",
   "private": true,
-  "description": "Simple community blog with member sign-up and JSON storage",
+  "description": "Community Hub storefront backed by Express and MongoDB",
   "scripts": {
     "start": "node server.js",
     "build": "node lib/build-finalization.js",
     "test": "node --test",
-    "test:l10": "node --test tests/l10.test.js"
+    "test:l10": "node --test tests/l10.test.js",
+    "seed": "node lib/seed.js",
+    "test:l11": "node --test tests/l11.test.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20.19.0"
   },
   "devDependencies": {
     "esbuild": "0.25.12",
     "jsdom": "26.1.0"
   },
   "dependencies": {
+    "express": "^5.3.0",
+    "mongoose": "^9.12.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   }

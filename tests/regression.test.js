@@ -3,10 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
-const { once } = require('node:events');
 const { JSDOM } = require('jsdom');
-const { createServer } = require('../server');
+const { apiFixture } = require('./helpers/database');
 const root = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const members = [
@@ -117,15 +115,7 @@ test('current save errors keep the draft and allow retry', async (t) => {
 });
 
 async function runningServer(t) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'community-hub-test-'));
-  const server = createServer({ dataFile: path.join(directory, 'members.json'), productDataFile: path.join(directory, 'products.json') });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(async () => {
-    await new Promise((resolve) => server.close(resolve));
-    fs.rmSync(directory, { recursive: true, force: true });
-  });
-  return `http://127.0.0.1:${server.address().port}`;
+  return (await apiFixture(t)).base;
 }
 
 test('member API supports registration, validation, duplicate checks and updates', async (t) => {
@@ -160,7 +150,7 @@ test('static assets use image MIME types, text charset, and body-free HEAD respo
   assert.equal(image.status, 200);
   assert.equal(image.headers.get('content-type'), 'image/svg+xml');
   assert.ok((await image.arrayBuffer()).byteLength < 300000);
-  assert.match((await fetch(base + '/data/products.json')).headers.get('content-type'), /^application\/json; charset=utf-8$/);
+  assert.match((await fetch(base + '/data/products.json')).headers.get('content-type'), /^application\/json; charset=utf-8$/i);
   const head = await fetch(base + '/images/slow-reading-v2.svg', { method: 'HEAD' });
   assert.equal(head.status, 200);
   assert.equal(head.headers.get('content-type'), 'image/svg+xml');

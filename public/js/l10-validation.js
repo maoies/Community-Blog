@@ -69,6 +69,19 @@
     // Only the sanitized payment representation may be saved or previewed.
     return result({ fullName, email, address, payment: { method: 'demo_card', last4: digits.slice(-4), expiration }, items }, errors);
   }
+  function shipping(input = {}) {
+    const errors = {};
+    const document = {
+      recipientName: text(input?.recipientName),
+      deliveryEmail: text(input?.deliveryEmail).toLowerCase(),
+      deliveryMethod: text(input?.deliveryMethod)
+    };
+    field(errors, 'recipientName', document.recipientName, 2, 80, 'Recipient name');
+    if (document.deliveryEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(document.deliveryEmail))
+      errors.deliveryEmail = 'Enter a valid delivery email address.';
+    if (document.deliveryMethod !== 'Digital delivery') errors.deliveryMethod = 'Choose digital delivery.';
+    return result(document, errors);
+  }
   function returns(input = {}) {
     input = input || {};
     const errors = {};
@@ -80,5 +93,5 @@
     if (document.reason === 'Other' && document.notes.length < 10) errors.notes = 'Describe the issue in at least 10 characters.';
     return result(document, errors);
   }
-  return { categories, reasons, conditions, countries, submission, billing, returns };
+  return { categories, reasons, conditions, countries, submission, shipping, billing, returns };
 });

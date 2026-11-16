@@ -27,7 +27,7 @@
     }
     function failure(vm, error) {
       vm.errors = error.data?.errors || {};
-      vm.flash = { type: 'danger', text: error.data?.message || 'The service could not be reached. Your details are still here. Try again.' }; focusError();
+      vm.flash = { type: 'danger', text: error.data?.message || error.message || 'The service could not be reached. Your details are still here. Try again.' }; focusError();
     }
     function key(vm, document) {
       const signature = JSON.stringify(document);
@@ -69,50 +69,102 @@
     };
     vm.reload();
   }]);
-  app.controller('BillingController', ['HubApi', 'HubUI', function (api, ui) {
-    const vm = this; ui.init(vm); vm.form = { address: { country: 'United States' }, payment: {} }; vm.items = []; vm.loaded = false;
+  app.controller('BillingController', ['HubApi', 'HubUI', '$q', function (api, ui, $q) {
+    const vm = this;
+    const cart = window.CommunityCart;
+    ui.init(vm);
+    vm.form = { address: { country: 'United States' }, payment: {} };
+    vm.delivery = { deliveryMethod: 'Digital delivery' };
+    vm.items = [];
+    vm.loaded = false;
+    let deliveryRequest = ui.uuid();
     let cartStamp = '';
+
     vm.total = () => vm.items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.quantity, 0) / 100;
     vm.itemCount = () => vm.items.reduce((sum, item) => sum + item.quantity, 0);
     vm.payload = () => ({ ...vm.form, items: vm.items.map(item => ({ productId: item.productId, quantity: item.quantity })) });
     vm.redactedJSON = () => vm.pretty(rules.billing(vm.payload()).document);
     vm.load = function () {
-      vm.loaded = false; vm.flash = null;
-      return api.get('/api/products').then(products => {
-        const cart = window.CommunityCart.read(); cartStamp = JSON.stringify(cart);
-        vm.items = cart.map(entry => {
-          const product = products.find(item => item.productId === entry.productId);
-          if (!product) throw new Error('A cart resource is no longer available. Review your cart.');
-          return { ...product, quantity: entry.quantity };
-        });
-        vm.loaded = true;
-      }).catch(error => {
-        if (error instanceof Error) vm.flash = { type: 'danger', text: error.message };
-        else ui.failure(vm, error);
-      });
+      vm.loaded = false;
+      vm.flash = null;
+      return $q.all([api.get('/api/products'), $q.when().then(() => cart.connect()).then(() => cart.refresh())])
+        .then(([products, entries]) => {
+          cartStamp = JSON.stringify(entries);
+          vm.items = entries.map(entry => {
+            const product = products.find(item => item.productId === entry.productId);
+            if (!product) throw new Error('A cart resource is no longer available. Review your cart.');
+            return { ...product, quantity: entry.quantity };
+          });
+          vm.loaded = true;
+        }).catch(error => ui.failure(vm, error));
     };
     vm.addSample = function () {
-      try { window.CommunityCart.add('P101'); window.CommunityCart.add('P102'); vm.load(); }
-      catch (error) { vm.flash = { type: 'danger', text: error.message }; }
+      if (vm.busy) return;
+      vm.busy = true;
+      $q.when(cart.add('P101')).then(() => cart.add('P102')).then(vm.load)
+        .catch(error => ui.failure(vm, error)).finally(() => { vm.busy = false; });
+    };
+    vm.editDelivery = function (field) {
+      vm.shipping = null;
+      deliveryRequest = ui.uuid();
+      vm.clear(field);
+    };
+    vm.saveDelivery = function () {
+      if (vm.busy) return;
+      const checked = rules.shipping(vm.delivery);
+      if (!checked.valid) return ui.invalid(vm, checked);
+      vm.busy = true;
+      vm.errors = {};
+      vm.flash = null;
+      const requestId = deliveryRequest;
+      // Save the independent Shipping document before submitting billing.
+      $q.when(fetch('/api/shipping', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...checked.document, requestId, cartId: cart.id() })
+      })).then(async response => {
+        const record = await response.json();
+        if (!response.ok) throw { data: record };
+        return record;
+      }).then(record => {
+        if (requestId === deliveryRequest) vm.shipping = record;
+      }).catch(error => ui.failure(vm, error)).finally(() => { vm.busy = false; });
     };
     vm.useDemoDetails = function () {
       const year = String(new Date().getUTCFullYear() + 2).slice(-2);
       vm.form = { fullName: 'Demo Reader', email: 'demo@example.com',
         address: { line1: '123 Example Lane', line2: '', city: 'Sample City', region: 'PA', postalCode: '16801', country: 'United States' },
         payment: { cardNumber: '4242 4242 4242 4242', expiration: '12/' + year, securityCode: '123' } };
-      vm.errors = {}; vm.flash = null;
+      if (!vm.shipping) {
+        vm.delivery.recipientName = 'Demo Reader';
+        vm.delivery.deliveryEmail = 'demo@example.com';
+        deliveryRequest = ui.uuid();
+      }
+      vm.errors = {};
+      vm.flash = null;
     };
     vm.submit = function () {
       if (vm.busy || !vm.loaded) return;
-      try {
-        if (JSON.stringify(window.CommunityCart.read()) !== cartStamp) throw new Error('Your cart changed in another page. Reload the summary before submitting.');
-      } catch (error) { vm.flash = { type: 'danger', text: error.message }; return; }
+      if (!vm.shipping) {
+        vm.flash = { type: 'danger', text: 'Save your digital delivery details first.' };
+        return;
+      }
       const checked = rules.billing(vm.payload());
       if (!checked.valid) return ui.invalid(vm, checked);
-      vm.busy = true; vm.errors = {}; vm.flash = null;
-      api.post('/api/billing', { ...vm.payload(), requestId: ui.key(vm, checked.document), expectedTotalCents: Math.round(vm.total() * 100) }).then(record => {
-        vm.saved = record; vm.form.payment = {};
-        try { window.localStorage.setItem('community-hub.last-order', record.id); } catch { /* Confirmation remains visible without local storage. */ }
+      const shippingId = vm.shipping.id;
+      const payload = vm.payload();
+      vm.busy = true;
+      vm.errors = {};
+      vm.flash = null;
+      $q.when(cart.refresh()).then(entries => {
+        if (JSON.stringify(entries) !== cartStamp) throw new Error('Your cart changed. Reload the billing summary before submitting.');
+        return api.post('/api/billing', {
+          ...payload, cartId: cart.id(), shippingId,
+          requestId: ui.key(vm, { ...checked.document, shippingId }), expectedTotalCents: Math.round(vm.total() * 100)
+        });
+      }).then(record => {
+        vm.saved = record;
+        vm.form.payment = {};
+        try { window.localStorage.setItem('community-hub.last-order', record.id); } catch { /* Confirmation remains available. */ }
       }).catch(error => ui.failure(vm, error)).finally(() => { vm.busy = false; });
     };
     vm.load();
@@ -123,7 +175,7 @@
     if (!vm.lookup) { try { vm.lookup = window.localStorage.getItem('community-hub.last-order') || ''; } catch { /* Manual lookup remains available. */ } }
     vm.search = function () {
       const term = vm.query.trim().toLowerCase();
-      // jQuery searches JSON-backed order items. AngularJS renders the result state.
+      // jQuery searches persisted order items. AngularJS renders the result state.
       vm.filteredRows = $.grep(vm.rows, item => !term || [item.name, item.productId, item.category].some(value => value.toLowerCase().includes(term)));
     };
     vm.selected = () => vm.rows.filter(item => item.selected);

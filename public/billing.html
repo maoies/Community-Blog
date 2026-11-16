@@ -33,12 +33,27 @@
         <div class="empty-panel" ng-if="vm.loaded && !vm.items.length"><h2>Your collection is waiting.</h2><p class="text-secondary">Add resources to your cart before entering billing details.</p><div class="workflow-actions justify-content-center"><a class="btn btn-primary" href="cart.html">Browse resources</a><button type="button" class="btn btn-outline-secondary" ng-click="vm.addSample()">Add two sample resources</button></div></div>
         <div class="workflow-actions mb-4" ng-if="!vm.loaded && vm.flash"><button type="button" class="btn btn-outline-secondary" ng-click="vm.load()">Reload summary</button><a href="cart.html" class="quiet-link">Review your cart</a></div>
         <div class="workflow-layout" ng-if="vm.loaded && vm.items.length"><section class="workflow-panel"><form id="billing-form" ng-submit="vm.submit()" novalidate>
-          <fieldset class="form-section"><legend>01 / Billing address</legend><div class="form-grid">
+          <fieldset class="form-section" ng-disabled="vm.busy">
+            <legend>01 / Digital delivery</legend>
+            <div class="form-grid">
+              <div><label for="recipientName" class="form-label">Recipient name</label>
+                <input id="recipientName" class="form-control" ng-model="vm.delivery.recipientName" ng-change="vm.editDelivery('recipientName')" maxlength="80" aria-describedby="recipient-error" ng-attr-aria-invalid="{{!!vm.errors.recipientName}}">
+                <p class="field-error" id="recipient-error" ng-bind="vm.errors.recipientName"></p></div>
+              <div><label for="deliveryEmail" class="form-label">Delivery email</label>
+                <input id="deliveryEmail" class="form-control" type="email" ng-model="vm.delivery.deliveryEmail" ng-model-options="{allowInvalid: true}" ng-change="vm.editDelivery('deliveryEmail')" maxlength="254" aria-describedby="delivery-error" ng-attr-aria-invalid="{{!!vm.errors.deliveryEmail}}">
+                <p class="field-error" id="delivery-error" ng-bind="vm.errors.deliveryEmail"></p></div>
+              <div class="wide workflow-actions">
+                <button type="button" id="save-delivery" class="btn btn-outline-secondary" ng-click="vm.saveDelivery()">Save delivery details</button>
+                <span id="delivery-saved" class="status-pill demo_confirmed" ng-if="vm.shipping" role="status">Digital delivery saved</span>
+              </div>
+            </div>
+          </fieldset>
+          <fieldset class="form-section"><legend>02 / Billing address</legend><div class="form-grid">
             <div class="wide"><label class="form-label" for="fullName">Full name</label>
 <input class="form-control" id="fullName" name="fullName" type="text" ng-model="vm.form.fullName" ng-change="vm.clear('fullName')" ng-class="{'is-invalid':vm.errors.fullName}" ng-attr-aria-invalid="{{!!vm.errors.fullName}}" aria-describedby="fullName-help fullName-error" maxlength="80" autocomplete="name">
 <span id="fullName-help"></span>
 <p class="field-error" id="fullName-error" ng-if="vm.errors.fullName" ng-bind="vm.errors.fullName"></p></div>
-            <div class="wide"><label class="form-label" for="email">Email for digital delivery</label>
+            <div class="wide"><label class="form-label" for="email">Billing email</label>
 <input class="form-control" id="email" name="email" type="email" ng-model="vm.form.email" ng-change="vm.clear('email')" ng-class="{'is-invalid':vm.errors.email}" ng-attr-aria-invalid="{{!!vm.errors.email}}" aria-describedby="email-help email-error" maxlength="254" autocomplete="email">
 <span id="email-help"></span>
 <p class="field-error" id="email-error" ng-if="vm.errors.email" ng-bind="vm.errors.email"></p></div>
@@ -66,7 +81,7 @@
 <select class="form-select" id="country" name="country" ng-model="vm.form.address.country" ng-options="option for option in vm.countries" ng-change="vm.clear('country')" ng-class="{'is-invalid':vm.errors.country}" ng-attr-aria-invalid="{{!!vm.errors.country}}" aria-describedby="country-error"><option value="">Choose an option</option></select>
 <p class="field-error" id="country-error" ng-if="vm.errors.country" ng-bind="vm.errors.country"></p></div>
           </div></fieldset>
-          <fieldset class="form-section"><legend>02 / Demonstration payment</legend><button type="button" class="btn btn-outline-secondary btn-sm mb-3" ng-click="vm.useDemoDetails()">Use demonstration details</button><div class="form-grid">
+          <fieldset class="form-section"><legend>03 / Demonstration payment</legend><button type="button" class="btn btn-outline-secondary btn-sm mb-3" ng-click="vm.useDemoDetails()">Use demonstration details</button><div class="form-grid">
             <div class="wide"><label class="form-label" for="cardNumber">Demonstration card number</label>
 <input class="form-control" id="cardNumber" name="cardNumber" type="text" ng-model="vm.form.payment.cardNumber" ng-change="vm.clear('cardNumber')" ng-class="{'is-invalid':vm.errors.cardNumber}" ng-attr-aria-invalid="{{!!vm.errors.cardNumber}}" aria-describedby="cardNumber-help cardNumber-error" maxlength="23" inputmode="numeric" autocomplete="off">
 <p class="field-help" id="cardNumber-help">Sample only: 4242 4242 4242 4242.</p>

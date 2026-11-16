@@ -290,11 +290,13 @@
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
-    $('#add-product-to-cart').on('click', function () {
+    $('#add-product-to-cart').on('click', async function () {
       if (!selected || creating || isDirty() || busy) return;
       try {
-        const quantity = window.CommunityCart.add(selected.productId);
-        showEditMessage(selected.name + ' added to your cart. Quantity: ' + quantity + '. Open Cart to review it.', 'success');
+        const product = selected;
+        if (catalog.isShared()) await window.CommunityCart.connect();
+        const quantity = await window.CommunityCart.add(product.productId);
+        showEditMessage(product.name + ' added to your cart. Quantity: ' + quantity + '. Open Cart to review it.', 'success');
       } catch (error) { showEditMessage(error.message, 'danger'); }
     });
     $('#delete-product').on('click', function () {
