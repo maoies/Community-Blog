@@ -9,11 +9,26 @@ const { checkoutRouter, submissionRouter } = require('./lib/workflow-api');
 const { finalizationRouter } = require('./lib/finalization-api');
 const { memberRouter } = require('./lib/member-api');
 
-function createServer({ models }) {
+function createServer({ models, logOperation }) {
   const app = express();
   app.disable('x-powered-by');
   app.use('/api', (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
+    next();
+  });
+  if (logOperation) app.use('/api', (req, res, next) => {
+    // Only log known API paths and record identifiers, without body or query data.
+    const fields = /^\/(members|shopper|products|cart|shipping|billing|orders|returns)(?:\/[A-Za-z0-9-]+){0,4}$/.exec(req.path);
+    if (fields) {
+      const apiPath = req.path;
+      res.once('finish', () => {
+        if (res.statusCode < 200 || res.statusCode >= 300) return;
+        const collection = { members: 'shopper', cart: 'shopping_cart', orders: 'billing' }[fields[1]] || fields[1];
+        const createdId = res.get('Location')?.split('/').at(-1);
+        const record = createdId ? ' | id ' + createdId : '';
+        logOperation(`[MongoDB] ${collection} | ${req.method} /api${apiPath} | HTTP ${res.statusCode}${record}`);
+      });
+    }
     next();
   });
   app.use('/api', express.json({ limit: '64kb' }));
@@ -28,7 +43,7 @@ function createServer({ models }) {
   });
 
   app.use('/api', productRouter(models.Product), cartRouter(models), checkoutRouter(models),
-    finalizationRouter(models), submissionRouter(models.Submission), memberRouter(models.Member));
+    finalizationRouter(models), submissionRouter(models.Submission), memberRouter(models.Shopper));
   app.use('/api', (_req, res) => res.status(404).json({ message: 'Endpoint not found.' }));
   app.use(express.static(path.join(__dirname, 'public')));
   app.use((_req, res) => res.status(404).send('Page not found.'));
@@ -45,7 +60,7 @@ function createServer({ models }) {
 
 async function start() {
   const { connection, models } = await connectDatabase();
-  const server = createServer({ models });
+  const server = createServer({ models, logOperation: console.log });
   const port = Number(process.env.PORT || 3000);
   console.log('MongoDB connected: ' + connection.name);
   server.on('error', async error => {
@@ -55,7 +70,17 @@ async function start() {
   });
   server.listen(port, '127.0.0.1', () => console.log('Server listening at http://localhost:' + server.address().port));
   for (const signal of ['SIGINT', 'SIGTERM']) {
-    process.once(signal, () => server.close(() => connection.close()));
+    process.once(signal, () => {
+      const timeout = setTimeout(() => server.closeAllConnections(), 3000);
+      timeout.unref();
+      server.close(() => {
+        clearTimeout(timeout);
+        connection.close().catch(error => {
+          console.error('Database could not close:', error.name);
+          process.exitCode = 1;
+        });
+      });
+    });
   }
 }
 

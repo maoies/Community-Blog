@@ -8,7 +8,11 @@
       return $http({ method, url, data, timeout: 15000, cache: false,
         headers: data === undefined ? {} : { 'Content-Type': 'application/json' } }).then(response => response.data);
     }
-    return { get: url => send('GET', url), post: (url, data) => send('POST', url, data), patch: (url, data) => send('PATCH', url, data) };
+    return {
+      get: url => send('GET', url), post: (url, data) => send('POST', url, data),
+      patch: (url, data) => send('PATCH', url, data), put: (url, data) => send('PUT', url, data),
+      remove: url => send('DELETE', url)
+    };
   }]);
   app.factory('HubUI', ['$timeout', function ($timeout) {
     const uuid = () => window.crypto.randomUUID();
@@ -182,17 +186,44 @@
     vm.amount = () => vm.selected().reduce((sum, item) => sum + Math.round(item.price * 100) * (Number(item.returnQuantity) || 0), 0) / 100;
     vm.payload = () => ({ ...vm.form, orderId: vm.order?.id || vm.lookup.trim().toUpperCase(),
       items: vm.selected().map(item => ({ productId: item.productId, quantity: item.returnQuantity })) });
-    vm.loadOrder = function () {
+    vm.loadOrder = function (editing = null) {
       if (vm.busy) return;
       const orderId = vm.lookup.trim().toUpperCase();
       if (!/^ORD-[A-F0-9]{8}$/.test(orderId)) { vm.errors.orderId = 'Enter an order number such as ORD-12AB34CD.'; return; }
       vm.busy = true; vm.errors = {}; vm.flash = null; vm.order = null; vm.rows = []; vm.search();
       return api.get('/api/orders/' + encodeURIComponent(orderId)).then(order => {
-        vm.order = order; vm.lookup = order.id; vm.query = '';
-        vm.rows = order.items.map(item => ({ ...item, selected: false, returnQuantity: item.availableQuantity ? 1 : 0 })); vm.search();
+        vm.order = order; vm.lookup = order.id; vm.query = ''; vm.editing = editing;
+        vm.form = editing ? { reason: editing.reason, condition: editing.condition, notes: editing.notes } : {};
+        const current = new Map((editing?.items || []).map(item => [item.productId, item.quantity]));
+        vm.rows = order.items.map(item => {
+          const selected = current.get(item.productId) || 0;
+          const availableQuantity = item.availableQuantity + selected;
+          return { ...item, availableQuantity, selected: Boolean(selected), returnQuantity: selected || (availableQuantity ? 1 : 0) };
+        });
+        vm.search();
+        return order;
       }).catch(error => ui.failure(vm, error)).finally(() => { vm.busy = false; });
     };
-    vm.restart = () => { vm.saved = null; vm.form = {}; vm.requestId = ui.uuid(); vm.signature = ''; vm.loadOrder(); };
+    const returnUrl = record => '/api/returns/' + encodeURIComponent(record.id);
+    vm.restart = () => { vm.saved = null; vm.requestId = ui.uuid(); vm.signature = ''; vm.loadOrder(); };
+    vm.edit = function (record) {
+      if (vm.busy) return;
+      vm.busy = true;
+      api.get(returnUrl(record)).then(found => {
+        vm.busy = false;
+        return vm.loadOrder(found);
+      }).catch(error => ui.failure(vm, error)).finally(() => { vm.busy = false; });
+    };
+    vm.remove = function (record) {
+      if (vm.busy || !window.confirm('Cancel this return request?')) return;
+      vm.busy = true;
+      api.remove(returnUrl(record) + '?revision=' + record.revision).then(() => {
+        vm.busy = false;
+        return vm.loadOrder().then(order => {
+          if (order) vm.flash = { type: 'success', text: record.id + ' was canceled.' };
+        });
+      }).catch(error => ui.failure(vm, error)).finally(() => { vm.busy = false; });
+    };
     vm.submit = function () {
       if (vm.busy) return;
       const checked = rules.returns(vm.payload());
@@ -201,8 +232,14 @@
       }
       if (!checked.valid) return ui.invalid(vm, checked);
       vm.busy = true; vm.errors = {}; vm.flash = null;
-      api.post('/api/returns', { ...checked.document, requestId: ui.key(vm, checked.document) })
-        .then(record => { vm.saved = record; }).catch(error => ui.failure(vm, error)).finally(() => { vm.busy = false; });
+      const editing = vm.editing;
+      const saving = editing
+        ? api.put(returnUrl(editing), { ...checked.document, expectedRevision: editing.revision })
+        : api.post('/api/returns', { ...checked.document, requestId: ui.key(vm, checked.document) });
+      saving.then(record => {
+        vm.saved = record;
+        vm.updated = Boolean(editing);
+      }).catch(error => ui.failure(vm, error)).finally(() => { vm.busy = false; });
     };
     if (vm.lookup) vm.loadOrder();
   }]);

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Community Hub | Reading Resources</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="catalog.js" defer></script>
+  <script src="storefront.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#catalog">Skip to resources</a>
+  <header class="masthead">
+    <div class="shell topbar">
+      <a class="wordmark" href="#top"><span class="book-mark" aria-hidden="true"></span>Community Hub</a>
+      <nav aria-label="Main navigation">
+        <a href="#catalog">Resources</a>
+        <a href="#orders">Orders &amp; returns</a>
+        <a class="cart-link" href="#cart">Cart <span id="cart-count">0</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="shell">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow">The digital reading shop</p>
+        <h1 id="hero-title">Make time<br>for a good read.</h1>
+        <p>Find reading guides, independent magazines and kits for your next book club.</p>
+        <a class="hero-button" href="#catalog">Browse resources</a>
+      </div>
+      <div class="cover-stack" aria-hidden="true">
+        <img src="assets/P102.svg" alt="">
+        <img src="assets/P101.svg" alt="">
+        <img src="assets/P104.svg" alt="">
+      </div>
+    </section>
+
+    <div class="workspace">
+      <section class="catalog" id="catalog" aria-labelledby="catalog-title">
+        <h2 id="catalog-title">Browse the collection</h2>
+        <div class="filters">
+          <label>Search resources<input id="search" type="search" placeholder="Search by title or ID"></label>
+          <label>Category<select id="category"><option value="">All categories</option></select></label>
+        </div>
+        <p id="result-count" class="muted count" role="status"></p>
+        <ul id="products" class="product-grid"></ul>
+      </section>
+
+      <aside class="surface cart" id="cart" aria-labelledby="cart-title">
+        <h2 id="cart-title">Your cart</h2>
+        <div id="cart-items"></div>
+        <div class="total"><span>Subtotal</span><strong id="cart-total">$0.00</strong></div>
+        <button class="primary wide" id="checkout" type="button" disabled>Place demo order</button>
+        <p class="muted hint">Demo orders use sample data. No payment is collected.</p>
+      </aside>
+    </div>
+
+    <section class="orders" id="orders" aria-labelledby="orders-title">
+      <h2 id="orders-title" tabindex="-1">Orders &amp; returns</h2>
+      <div id="order-list"></div>
+    </section>
+  </main>
+
+  <p id="announcement" class="visually-hidden" role="status" aria-live="polite"></p>
+  <footer class="shell site-footer"><span>Community Hub</span><span>IST 256 classroom demo</span></footer>
+
+  <dialog id="return-dialog" aria-labelledby="edit-title">
+    <form id="return-form">
+      <h2 id="edit-title">Request a return</h2>
+      <p id="edit-description" class="muted"></p>
+      <label>Quantity
+        <input id="return-quantity" name="quantity" type="number" min="1" step="1" required autofocus>
+      </label>
+      <label>Reason
+        <select id="return-reason" name="reason" required>
+          <option value="">Select a reason</option>
+          <option>Wrong resource selected</option>
+          <option>File access issue</option>
+          <option>Incorrect format</option>
+          <option>Other</option>
+        </select>
+      </label>
+      <label>Condition
+        <select id="return-condition" name="condition" required>
+          <option value="">Select a condition</option>
+          <option>Not accessed</option>
+          <option>Accessed</option>
+          <option>File unavailable</option>
+        </select>
+      </label>
+      <p class="total"><span>Estimated refund</span><strong id="refund-quote">$0.00</strong></p>
+      <p id="form-error" class="error" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="close-dialog" type="button" class="secondary">Close</button>
+        <button id="save-return" type="submit" class="primary">Submit request</button>
+      </div>
+    </form>
+  </dialog>
+  <noscript>This demo requires JavaScript.</noscript>
+</body>
+</html>

@@ -59,6 +59,7 @@ async function loadMembers() {
       edit.type = 'button';
       edit.className = 'btn btn-outline-secondary btn-sm';
       edit.textContent = 'Edit';
+      edit.dataset.action = 'edit-member';
       edit.addEventListener('click', () => {
         formRevision++;
         editingId = member.id;
@@ -71,7 +72,26 @@ async function loadMembers() {
         cancelButton.classList.remove('d-none');
         form.elements.fullName.focus();
       });
-      action.append(edit);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn btn-outline-danger btn-sm ms-2';
+      remove.textContent = 'Delete';
+      remove.setAttribute('aria-label', 'Delete member ' + member.fullName);
+      remove.addEventListener('click', async () => {
+        if (!window.confirm('Delete this demonstration member?')) return;
+        remove.disabled = true;
+        try {
+          await request('/api/members/' + encodeURIComponent(member.id), { method: 'DELETE' });
+          if (editingId === member.id) resetForm();
+          showMessage('Member removed.', 'success');
+          await loadMembers();
+          message.focus();
+        } catch (error) {
+          showMessage(error.message, 'danger');
+          remove.disabled = false;
+        }
+      });
+      action.append(edit, remove);
       row.append(action);
       tableBody.append(row);
     }

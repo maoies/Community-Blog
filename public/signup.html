@@ -35,7 +35,7 @@
       <p class="eyebrow">JOIN THE COMMUNITY</p>
       <h1 id="form-title" class="h2">Member sign-up</h1>
       <p class="text-secondary">Become part of The Community Hub. Fields marked * are required.</p>
-      <div id="form-message" class="alert d-none" role="status"></div>
+      <div id="form-message" class="alert d-none" role="status" tabindex="-1"></div>
       <form id="member-form" novalidate>
         <div class="mb-3">
           <label class="form-label" for="fullName">Full name *</label>
@@ -75,12 +75,12 @@
 
     <section class="member-panel mt-5" aria-labelledby="members-title">
       <h2 id="members-title" class="h4">Community members</h2>
-      <p class="text-secondary">Submitted members appear below. Use Edit to update a record.</p>
+      <p class="text-secondary">Submitted members appear below. Use Edit or Delete to manage demonstration records.</p>
       <div id="list-message" class="text-secondary" role="status">Loading members…</div>
       <p class="table-scroll-hint d-sm-none">Swipe across the table to see all details.</p>
       <div class="table-responsive" tabindex="0" role="region" aria-label="Community member table">
         <table class="table align-middle mb-0">
-          <caption class="visually-hidden">Registered community members and available edit actions</caption>
+          <caption class="visually-hidden">Registered community members and available record actions</caption>
           <thead><tr><th scope="col">Full name</th><th scope="col">Email</th><th scope="col">Age</th><th scope="col">Phone</th><th scope="col">Address</th><th scope="col">Action</th></tr></thead>
           <tbody id="members-body"></tbody>
         </table>

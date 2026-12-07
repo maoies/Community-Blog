@@ -1,86 +1,109 @@
-# Community Hub | IST 256 Lab 11
+# Community Hub | IST 256 Lab 12
 
-Community Hub is a classroom storefront for digital reading resources. Express
-serves the existing frontend from `public/`. Mongoose stores the catalog, cart
-lines, delivery details, billing orders, and return requests in MongoDB.
-Member registration, reading preferences, and community submission and review
-use the same database.
+Community Hub is a digital reading storefront. Its browser pages use Bootstrap,
+JavaScript, jQuery, AngularJS, and React. Express serves the pages and routes
+JSON requests to Mongoose models backed by MongoDB.
 
-## Run the project
+## Presentation versions
 
-1. Install Node.js 20.19 or newer and start MongoDB Community Server locally.
-2. In the directory containing `server.js`, run:
+- **L12 original.** Run the Node.js and MongoDB application from the root using
+  the instructions below. This is the version used in the recorded demo.
+- **L13 L01 AI rebuild.** See the [AI rebuild instructions](l13-ai/README.md).
+  This static version runs separately and stores demo data in the browser.
 
-   ```shell
+## Start on Windows, macOS, or Linux
+
+1. Install Node.js 20.19 or newer and start MongoDB Community Server. With a
+   default local setup, MongoDB listens on port 27017. MongoDB Compass can
+   browse an existing connection but does not start the server.
+2. Open a terminal in the folder containing `package.json` and run:
+
+   ```text
    npm ci
    npm run seed
-   node server.js
+   npm start
    ```
 
-3. Open <http://localhost:3000>. The terminal prints the connected database name
-   and the URL once the service is ready.
-4. In MongoDB Compass, connect to `mongodb://127.0.0.1:27017` and open
-   `community_hub_l11`.
+3. Open <http://localhost:3000>. The terminal displays the database name and
+   logs successful operations. In Compass, connect to
+   `mongodb://127.0.0.1:27017`.
+4. By default the app keeps the L11 database name `community_hub_l11` so existing
+   records remain available. Startup moves existing `members` data into the
+   required `shopper` collection. Existing shopper records take precedence
+   when both collections exist.
+5. To use a fresh demonstration database, set MONGODB_URI in the same shell
+   before seeding and starting. Example for PowerShell:
 
-The default application URI is
-`mongodb://127.0.0.1:27017/community_hub_l11`. Set `MONGODB_URI` before running
-the seed script and server to use another database. Use the same value for both.
-On Windows PowerShell, for example:
+   ```powershell
+   $env:MONGODB_URI = "mongodb://127.0.0.1:27017/community_hub_l12_demo"
+   npm run seed
+   npm start
+   ```
 
-```powershell
-$env:MONGODB_URI = "mongodb://127.0.0.1:27017/community_hub_l11_review"
-npm ci
-npm run seed
-node server.js
-```
+Use the same database in Compass. All payments, deliveries, and refunds are
+simulated. The demo forms use fictional information.
 
-The seed script inserts missing original catalog items from
-`public/data/products.json` and can import existing records from the L10
-`data/` directory. Existing database edits take precedence. Server startup does
-not rerun the import. Once the server runs, use its HTTP URL for the L11 workflow.
+## L12 browser demonstration
 
-## Demonstrate the workflow
+1. **Home / Sign Up.** Open the homepage and choose **Sign Up**. Register a
+   fictional member (e.g. Casey Reader, casey@example.test, age 21,
+   120 Example Road, 8145550112). Reload and find the row. Use **Edit** to
+   change the age to 22. **Delete** the test member and confirm.
+2. **Product Details / Product Management.** Open **Resources**. Create a
+   temporary product with category **Reading**, unit **Download**, and price
+   **6.25**. Note its ID. Search that ID, check the product details, change
+   its price to **7.25**, refresh, and confirm the changed price.
+3. **Shopping Cart.** Add the temporary product, then add P101 (Community
+   Reading Guide). On the Cart page set P101 quantity to 2 and save.
+   Refresh; remove the temporary product. The remaining total is **$9.98**
+   with the original seed catalog. Return to Resources and delete the
+   temporary product. Use a fresh demo database for seed prices.
+4. **Shipping and Billing.** Choose **Billing** and select **Use demonstration
+   details**. Click **Save delivery details**, wait for its confirmation,
+   then **Submit billing details**. Record the order number shown.
+5. **Returns.** Follow **Request a return** from the billing confirmation.
+   Select one copy of P101, select a reason and condition, and submit.
+   Expect **$4.99**. Click **Review remaining resources** to see the saved
+   request, choose **Edit**, change the quantity to two, and save. The same
+   return ID now shows **$9.98**.
+6. **Persistence and delete.** Stop Node with Ctrl+C, keep MongoDB running,
+   then run `npm start` again. Reload the same Returns URL or look up the same
+   order number. The saved return should still be present with zero copies
+   available. Cancel the return. It disappears and two copies become
+   available again. In Compass, the return ID no longer matches a document
+   in `returns`.
+7. **React example.** Open **Preferences** to demonstrate the React component
+   reading the saved cart. Complete the fictional preferences and show the
+   confirmation ID.
 
-1. Open **Products**. Create a disposable resource, reopen it, edit the price,
-   and delete it after removing it from your cart.
-2. Open **Cart**. Add two copies of **Community Reading Guide (P101)**. Add
-   another item and remove it to demonstrate a delete. Refresh to verify the
-   remaining line still shows quantity 2 and the total `$9.98`.
-3. Open **Billing**. Select **Use demonstration details**, then **Save delivery
-   details**. After **Digital delivery saved** appears, submit billing. Copy the
-   displayed order number.
-4. Open **Request a return**, select one unit of P101, choose a reason and
-   condition, and submit. The requested amount should be `$4.99`.
-5. Stop and restart Node. Open the same returns URL with its order number.
-   Verify **Purchased 2 · Available 1**. In Compass, match the return's
-   `orderId` to billing and billing's `shippingId` to shipping.
-6. Open **Preferences**, confirm that the selected title came from the
-   MongoDB-backed cart, and save a React reading-preferences submission.
+Keep the Node terminal and Compass visible when you demonstrate persistence.
+Use the same IDs across the browser, terminal logs, and MongoDB documents.
 
-Use only the fictional checkout details. The payment form simulates validation
-and persists only its masked summary. This classroom project simulates
-payment, delivery, and refunds and uses an anonymous cart identifier.
+## API and collections
 
-## Core REST routes
-
-| Collection | Methods and paths |
+| MongoDB collection | REST routes |
 | --- | --- |
-| `products` | `GET /api/products`, `POST /api/products`, and `GET`, `PUT`, `DELETE /api/products/:productId` |
-| `shopping_cart` | `GET` and `POST /api/cart/:cartId/items`, `PUT` and `DELETE /api/cart/:cartId/items/:productId` |
-| `shipping` | `POST /api/shipping`, `GET /api/shipping/:id?cartId=…` |
-| `billing` | `POST /api/billing`, `GET /api/orders/:id` |
-| `returns` | `POST /api/returns`, `GET /api/returns/:id` |
+| `shopper` | GET/POST /api/shopper; GET/PUT/DELETE /api/shopper/:id. Existing /api/members URLs remain supported. |
+| `products` | GET/POST /api/products; GET/PUT/DELETE /api/products/:productId |
+| `shopping_cart` | GET/POST /api/cart/:cartId/items; PUT/DELETE /api/cart/:cartId/items/:productId |
+| `returns` | POST /api/returns; GET/PUT/DELETE /api/returns/:id |
+| `shipping` | POST /api/shipping; GET /api/shipping/:id?cartId=... |
+| `billing` | POST /api/billing; GET /api/orders/:id, including saved return summaries |
 
-The product editor uses jQuery AJAX. The cart uses `fetch()` against its API.
-AngularJS saves the delivery form with `fetch()` and submits billing and returns
-with `$http`. The existing React preferences form uses its jQuery AJAX service.
-Mongoose models are in `models/index.js`. Runtime writes go to MongoDB.
+Return updates use the current `expectedRevision`; deletes pass the same value
+as the `revision` query parameter. The storefront handles this automatically.
+A stale revision returns 409. Return quantities and amounts come from the
+saved order. Deleting a return removes its document and restores availability.
+The order retains an internal recovery record so an interrupted write can be
+reconciled and a canceled request cannot silently reappear.
 
-## Verify
+## Testing
 
-With MongoDB running, execute `npm test`. The integration tests create and
-remove individual test databases on the configured server. Their database
-account needs permission to create collections and delete those test
-databases. Use `npm run test:l11` to run the checkout persistence test alone.
-If you edit `public/js/finalization.jsx`, regenerate its browser bundle with
-`npm run build`.
+With MongoDB running, execute `npm test`. This starts independent test
+databases and removes them afterwards. The database account needs permission
+to create and remove those test databases. Run `npm run test:l12` to focus
+on the new scenarios. Use `npm run build` if you edit `public/js/finalization.jsx`.
+
+The `evidence/` folder in the submission archive contains actual browser
+captures, MongoDB query results, Node console logs, and test output. The
+evidence report and Excel test plan are provided separately.

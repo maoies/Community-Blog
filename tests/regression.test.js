@@ -32,7 +32,8 @@ async function memberPage(t) {
   };
   window.eval(read('public/js/validation.js'));
   window.eval(read('public/js/signup.js'));
-  await until(() => document.querySelectorAll('#members-body button').length === 2);
+  const editButtons = () => document.querySelectorAll('#members-body [data-action="edit-member"]');
+  await until(() => editButtons().length === members.length);
   return {
     document, writes,
     input(name, value) {
@@ -40,7 +41,7 @@ async function memberPage(t) {
       field.value = value;
       field.dispatchEvent(new window.Event('input', { bubbles: true }));
     },
-    edit(index) { document.querySelectorAll('#members-body button')[index].click(); },
+    edit(index) { editButtons()[index].click(); },
     submit() { document.getElementById('member-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); },
     async finish(ok = true) {
       writes[0].resolve({ ok, json: async () => ok ? members[0] : { message: 'Save failed for Alex.' } });

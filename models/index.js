@@ -27,10 +27,12 @@ const datedRecord = { id, requestId, schemaVersion: Number, createdAt: requiredT
 const returnFields = {
   ...datedRecord, orderId: { ...requiredText, index: true }, items: [item],
   document: Schema.Types.Mixed, reason: requiredText, condition: requiredText, notes: String,
-  currency: requiredText, requestedAmount: Number, status: requiredText
+  currency: requiredText, requestedAmount: Number, status: requiredText,
+  revision: { type: Number, default: 0 }, updatedAt: String
 };
 const returnClaim = new Schema({
-  ...returnFields, id: requiredText, requestId: requiredText, orderId: requiredText
+  ...returnFields, id: requiredText, requestId: requiredText, orderId: requiredText,
+  initialDocument: Schema.Types.Mixed, deleted: Boolean
 }, { _id: false });
 const shippingFields = {
   id, cartId: { ...requiredText, index: true }, requestId,
@@ -57,7 +59,7 @@ function createModels(connection) {
       returnClaims: { type: [returnClaim], select: false }
     }, 'billing'),
     Return: model('Return', returnFields, 'returns'),
-    Member: model('Member', { id, fullName: requiredText, email: id, age: Number, address: requiredText, phone: String }, 'members'),
+    Shopper: model('Shopper', { id, fullName: requiredText, email: id, age: Number, address: requiredText, phone: String }, 'shopper'),
     Finalization: model('Finalization', {
       ...datedRecord, status: requiredText, options: Schema.Types.Mixed, selection: Schema.Types.Mixed
     }, 'finalizations'),
@@ -68,6 +70,7 @@ function createModels(connection) {
     }, 'submissions')
   };
   models.Billing.schema.index({ 'returnClaims.requestId': 1 }, { unique: true, sparse: true });
+  models.Billing.schema.index({ 'returnClaims.id': 1 }, { unique: true, sparse: true });
   return models;
 }
 
