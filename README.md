@@ -107,3 +107,5 @@ on the new scenarios. Use `npm run build` if you edit `public/js/finalization.js
 The `evidence/` folder in the submission archive contains actual browser
 captures, MongoDB query results, Node console logs, and test output. The
 evidence report and Excel test plan are provided separately.
+
+Slide 9 demonstrates the original L12 return workflow. Slide 10 compares it with the L13 AI rebuild.
